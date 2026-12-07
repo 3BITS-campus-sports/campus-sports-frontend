@@ -248,3 +248,22 @@ export const validateQr = async (token, authToken) => {
     return { ok: false, data: {}, status: 0 };
   }
 };
+
+// Salvare preferințe profil utilizator în PostgreSQL (PUT /users/me/settings – v1.0: KAN-81, KAN-85)
+export const updateUserSettings = async (settings, authToken) => {
+  if (!authToken) return { ok: false, status: 401, data: {} };
+  try {
+    const res = await fetch('/api/v1/users/me/settings', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`
+      },
+      body: JSON.stringify(settings)
+    });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, data };
+  } catch {
+    return { ok: false, status: 0, data: {} };
+  }
+};

@@ -1,6 +1,23 @@
 import React from 'react';
 import { campusPins } from '../constants/mockData';
 import { formatAmount } from '../constants/dateTimeHelpers';
+import { t } from '../constants/translations';
+
+// Date de contact recepție per categorie/locație USV (v1.0 – KAN-92)
+const getFacilityContact = (facility) => {
+  const phone = facility?.contactPhone && facility.contactPhone !== '0330000000'
+    ? facility.contactPhone
+    : facility?.category === 'Înot'
+      ? '0230 216 147 int. 121'
+      : facility?.category === 'Relaxare'
+        ? '0230 216 147 int. 122'
+        : '0230 216 147 int. 120';
+  return {
+    phone,
+    telHref: `tel:${phone.replace(/[^\d+]/g, '').slice(0, 10) || '0230216147'}`,
+    email: 'sport@usv.ro'
+  };
+};
 
 export default function MapScreen({
   facilitiesList,
@@ -8,6 +25,8 @@ export default function MapScreen({
   setSelectedPinId,
   mapFilter,
   setMapFilter,
+  currency = 'RON',
+  lang = 'ro',
   onOpenFacilityDetails
 }) {
   const filteredFacilities = facilitiesList.filter((f) =>
@@ -64,7 +83,7 @@ export default function MapScreen({
             📍 Campus USV Suceava (Str. Universității nr. 13)
           </span>
           <span style={{ fontSize: '10px', color: '#16A34A', fontWeight: 800 }}>
-            ● 4 baze sportive active
+            ● {t(lang, 'mapActiveBases')}
           </span>
         </div>
 
@@ -154,7 +173,7 @@ export default function MapScreen({
                 style={{ padding: '4px 10px', fontSize: '11px', fontWeight: 800, borderRadius: '6px' }}
                 onClick={() => onOpenFacilityDetails(matchedFacility)}
               >
-                Rezervă aici
+                {t(lang, 'mapBookHere')}
               </button>
             )}
           </div>
@@ -163,11 +182,13 @@ export default function MapScreen({
 
       {/* Lista Facilităților din Campus */}
       <h3 style={{ fontSize: '14px', fontWeight: 800, color: 'var(--text-main)', margin: '0 0 10px' }}>
-        Baze sportive în campus ({filteredFacilities.length})
+        {t(lang, 'mapListTitle')} ({filteredFacilities.length})
       </h3>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '20px' }}>
-        {filteredFacilities.map((facility) => (
+        {filteredFacilities.map((facility) => {
+          const contact = getFacilityContact(facility);
+          return (
           <div
             key={facility.id}
             className="info-section-box"
@@ -184,13 +205,35 @@ export default function MapScreen({
                 {facility.category} · {facility.subtitle}
               </span>
               <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--text-main)' }}>
-                {formatAmount(facility.priceRon)} RON <span style={{ fontSize: '10px', fontWeight: 400, color: 'var(--text-secondary)' }}>/ slot</span>
+                {currency === 'EUR' ? `${formatAmount(facility.priceEur)} EUR` : `${formatAmount(facility.priceRon)} RON`} <span style={{ fontSize: '10px', fontWeight: 400, color: 'var(--text-secondary)' }}>/ slot</span>
               </span>
             </div>
 
             <h4 style={{ fontSize: '14px', fontWeight: 800, color: 'var(--text-main)', margin: '2px 0 6px' }}>
               {facility.name}
             </h4>
+
+            {/* Date de contact recepție facilitate (v1.0 – KAN-92) */}
+            <div style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              background: 'var(--bg-page)',
+              padding: '6px 9px',
+              borderRadius: '8px',
+              marginBottom: '8px',
+              fontSize: '11px',
+              color: 'var(--text-secondary)'
+            }}>
+              <span>📞 {contact.phone} · {contact.email}</span>
+              <a
+                href={contact.telHref}
+                onClick={(e) => e.stopPropagation()}
+                style={{ color: '#2563EB', fontWeight: 700, textDecoration: 'none', whiteSpace: 'nowrap', marginLeft: '6px' }}
+              >
+                {t(lang, 'mapCallLabel')}
+              </a>
+            </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '8px' }}>
               <span style={{ fontSize: '11px', color: '#16A34A', fontWeight: 700 }}>
@@ -204,11 +247,12 @@ export default function MapScreen({
                   onOpenFacilityDetails(facility);
                 }}
               >
-                Vezi program și rezervă
+                {t(lang, 'mapViewSchedule')}
               </button>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

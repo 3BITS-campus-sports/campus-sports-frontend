@@ -17,6 +17,7 @@ import {
   fetchMyBookings,
   cancelBooking,
   validateQr,
+  updateUserSettings,
   authHeaders,
   readApiError,
   apiErrorMessage
@@ -93,14 +94,52 @@ export default function App() {
     }
   }, [currentScreen]);
 
-  // ---------------- 2. Preferințe Globale ----------------
-  const [lang, setLang] = useState('ro');
-  const [currency, setCurrency] = useState('RON');
-  const [darkMode, setDarkMode] = useState(false);
+  // ---------------- 2. Preferințe Globale (v1.0: persistente în profil – KAN-80, KAN-81, KAN-85) ----------------
+  const initialSettings = readStoredAuth().user?.settings || {};
+  const [lang, setLangState] = useState(initialSettings.preferredLanguage || 'ro');
+  const [currency, setCurrencyState] = useState(initialSettings.preferredCurrency || 'RON');
+  const [darkMode, setDarkMode] = useState(Boolean(initialSettings.darkMode));
+  const [reminderMinutes, setReminderMinutes] = useState(
+    initialSettings.reminderMinutesBefore !== undefined ? initialSettings.reminderMinutesBefore : 60
+  );
+  const [settingsSavedMsg, setSettingsSavedMsg] = useState('');
+
+  useEffect(() => {
+    document.body.classList.toggle('dark', darkMode);
+  }, [darkMode]);
+
+  const persistUserSetting = async (patch) => {
+    if (!authToken) return;
+    const res = await updateUserSettings(patch, authToken);
+    if (res.ok && res.data?.settings) {
+      const updatedUser = authUser ? { ...authUser, settings: res.data.settings } : authUser;
+      setAuthUser(updatedUser);
+      saveStoredAuth({ token: authToken, user: updatedUser });
+      setSettingsSavedMsg('✓');
+      setTimeout(() => setSettingsSavedMsg(''), 2000);
+    }
+  };
+
+  const setLang = (nextLang) => {
+    setLangState(nextLang);
+    persistUserSetting({ preferredLanguage: nextLang });
+  };
+
+  const setCurrency = (nextCurrency) => {
+    setCurrencyState(nextCurrency);
+    persistUserSetting({ preferredCurrency: nextCurrency });
+  };
 
   const toggleDarkMode = () => {
-    setDarkMode(!darkMode);
-    document.body.classList.toggle('dark', !darkMode);
+    const nextDark = !darkMode;
+    setDarkMode(nextDark);
+    document.body.classList.toggle('dark', nextDark);
+    persistUserSetting({ darkMode: nextDark });
+  };
+
+  const handleChangeReminder = (mins) => {
+    setReminderMinutes(mins);
+    persistUserSetting({ reminderMinutesBefore: mins });
   };
 
   // ---------------- 3. Catalog Facilități ----------------
@@ -234,6 +273,17 @@ export default function App() {
     saveStoredAuth({ token, user });
     setAuthToken(token);
     setAuthUser(user);
+    if (user?.settings) {
+      if (user.settings.preferredLanguage) setLangState(user.settings.preferredLanguage);
+      if (user.settings.preferredCurrency) setCurrencyState(user.settings.preferredCurrency);
+      if (typeof user.settings.darkMode === 'boolean') {
+        setDarkMode(user.settings.darkMode);
+        document.body.classList.toggle('dark', user.settings.darkMode);
+      }
+      if (user.settings.reminderMinutesBefore !== undefined) {
+        setReminderMinutes(user.settings.reminderMinutesBefore);
+      }
+    }
     setLoginForm({ email: '', password: '' });
     setRegisterForm(emptyRegisterForm);
     setCurrentScreen('facilities');
@@ -723,6 +773,7 @@ export default function App() {
             userBookingsLoading={userBookingsLoading}
             userBookingsError={userBookingsError}
             currency={currency}
+            lang={lang}
             onViewTicket={(b) => {
               setBooking(b);
               setCurrentScreen('confirmed_ticket');
@@ -747,6 +798,8 @@ export default function App() {
             setSelectedPinId={setSelectedPinId}
             mapFilter={mapFilter}
             setMapFilter={setMapFilter}
+            currency={currency}
+            lang={lang}
             onOpenFacilityDetails={openFacilityDetails}
           />
         )}
@@ -761,6 +814,9 @@ export default function App() {
             setCurrency={setCurrency}
             lang={lang}
             setLang={setLang}
+            reminderMinutes={reminderMinutes}
+            onChangeReminder={handleChangeReminder}
+            settingsSavedMsg={settingsSavedMsg}
             canUseReception={canUseReception}
             canUseAdmin={canUseAdmin}
             onNavigateReception={() => setCurrentScreen('reception')}
@@ -886,6 +942,7 @@ export default function App() {
         <BottomNav
           currentScreen={currentScreen}
           setCurrentScreen={setCurrentScreen}
+          lang={lang}
           onOpenAccount={() => setCurrentScreen('account')}
         />
       )}
