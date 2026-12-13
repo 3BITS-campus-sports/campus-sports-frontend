@@ -94,52 +94,90 @@ export default function App() {
     }
   }, [currentScreen]);
 
-  // ---------------- 2. Preferințe Globale (v1.0: persistente în profil – KAN-80, KAN-81, KAN-85) ----------------
-  const initialSettings = readStoredAuth().user?.settings || {};
-  const [lang, setLangState] = useState(initialSettings.preferredLanguage || 'ro');
-  const [currency, setCurrencyState] = useState(initialSettings.preferredCurrency || 'RON');
-  const [darkMode, setDarkMode] = useState(Boolean(initialSettings.darkMode));
+  // ---------------- 2. Preferințe Globale (KAN-80, KAN-81, KAN-85: persistente în PostgreSQL) ----------------
+  const storedSettings = readStoredAuth().user?.settings || {};
+  const [lang, setLangState] = useState(storedSettings.preferredLanguage || 'ro');
+  const [currency, setCurrencyState] = useState(storedSettings.preferredCurrency || 'RON');
+  const [darkMode, setDarkMode] = useState(Boolean(storedSettings.darkMode));
   const [reminderMinutes, setReminderMinutes] = useState(
-    initialSettings.reminderMinutesBefore !== undefined ? initialSettings.reminderMinutesBefore : 60
+    storedSettings.reminderMinutesBefore !== undefined ? storedSettings.reminderMinutesBefore : 60
   );
   const [settingsSavedMsg, setSettingsSavedMsg] = useState('');
 
+  // Aplică tema salvată și la reîncărcarea aplicației.
   useEffect(() => {
     document.body.classList.toggle('dark', darkMode);
   }, [darkMode]);
 
+  /**
+   * Trimite preferința modificată la API și actualizează sesiunea locală
+   * cu valorile confirmate de PostgreSQL.
+   * @param {!Object} patch Preferința sau preferințele modificate.
+   * @return {!Promise<boolean>} true dacă salvarea în baza de date a reușit.
+   */
   const persistUserSetting = async (patch) => {
-    if (!authToken) return;
-    const res = await updateUserSettings(patch, authToken);
-    if (res.ok && res.data?.settings) {
-      const updatedUser = authUser ? { ...authUser, settings: res.data.settings } : authUser;
+    if (!authToken) return false;
+
+    try {
+      const response = await updateUserSettings(patch, authToken);
+
+      if (!response.ok) {
+        console.error(
+          'Nu s-au putut salva preferințele:',
+          apiErrorMessage(response.status, response.data)
+        );
+        return false;
+      }
+
+      const updatedUser = authUser
+        ? { ...authUser, settings: response.data.settings }
+        : authUser;
       setAuthUser(updatedUser);
       saveStoredAuth({ token: authToken, user: updatedUser });
       setSettingsSavedMsg('✓');
       setTimeout(() => setSettingsSavedMsg(''), 2000);
+      return true;
+    } catch (error) {
+      console.error('Eroare la salvarea preferințelor:', error.message);
+      return false;
     }
   };
 
-  const setLang = (nextLang) => {
+  /**
+   * Schimbă limba interfeței și salvează preferința în PostgreSQL dacă utilizatorul este autentificat.
+   * @param {string} nextLang Limba selectată: ro sau en.
+   */
+  const setLang = async (nextLang) => {
     setLangState(nextLang);
-    persistUserSetting({ preferredLanguage: nextLang });
+    await persistUserSetting({ preferredLanguage: nextLang });
   };
 
-  const setCurrency = (nextCurrency) => {
+  /**
+   * Schimbă moneda afișată și salvează preferința în PostgreSQL dacă utilizatorul este autentificat.
+   * @param {string} nextCurrency Moneda selectată: RON sau EUR.
+   */
+  const setCurrency = async (nextCurrency) => {
     setCurrencyState(nextCurrency);
-    persistUserSetting({ preferredCurrency: nextCurrency });
+    await persistUserSetting({ preferredCurrency: nextCurrency });
   };
 
-  const toggleDarkMode = () => {
-    const nextDark = !darkMode;
-    setDarkMode(nextDark);
-    document.body.classList.toggle('dark', nextDark);
-    persistUserSetting({ darkMode: nextDark });
+  /**
+   * Inversează tema aplicației și persistă alegerea utilizatorului.
+   */
+  const toggleDarkMode = async () => {
+    const nextDarkMode = !darkMode;
+    setDarkMode(nextDarkMode);
+    document.body.classList.toggle('dark', nextDarkMode);
+    await persistUserSetting({ darkMode: nextDarkMode });
   };
 
-  const handleChangeReminder = (mins) => {
+  /**
+   * Actualizează intervalul de reminder (Oprit / 60m / 120m) și îl persistă în PostgreSQL (KAN-85).
+   * @param {number|null} mins Numărul de minute înainte de rezervare sau null pentru dezactivare.
+   */
+  const handleChangeReminder = async (mins) => {
     setReminderMinutes(mins);
-    persistUserSetting({ reminderMinutesBefore: mins });
+    await persistUserSetting({ reminderMinutesBefore: mins });
   };
 
   // ---------------- 3. Catalog Facilități ----------------
@@ -269,17 +307,18 @@ export default function App() {
   })) : fallbackFacilities;
 
   // ================= AUTENTIFICARE & SESIUNE =================
+  /**
+   * Inițializează sesiunea și încarcă preferințele returnate de API la autentificare.
+   * @param {!Object} credentials Tokenul JWT și datele utilizatorului autentificat.
+   */
   const completeLogin = ({ token, user }) => {
     saveStoredAuth({ token, user });
     setAuthToken(token);
     setAuthUser(user);
     if (user?.settings) {
-      if (user.settings.preferredLanguage) setLangState(user.settings.preferredLanguage);
-      if (user.settings.preferredCurrency) setCurrencyState(user.settings.preferredCurrency);
-      if (typeof user.settings.darkMode === 'boolean') {
-        setDarkMode(user.settings.darkMode);
-        document.body.classList.toggle('dark', user.settings.darkMode);
-      }
+      setLangState(user.settings.preferredLanguage || 'ro');
+      setCurrencyState(user.settings.preferredCurrency || 'RON');
+      setDarkMode(Boolean(user.settings.darkMode));
       if (user.settings.reminderMinutesBefore !== undefined) {
         setReminderMinutes(user.settings.reminderMinutesBefore);
       }

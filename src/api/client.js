@@ -249,7 +249,13 @@ export const validateQr = async (token, authToken) => {
   }
 };
 
-// Salvare preferințe profil utilizator în PostgreSQL (PUT /users/me/settings – v1.0: KAN-81, KAN-85)
+/**
+ * Salvează preferințele de limbă, monedă, temă și reminder pentru utilizatorul autentificat (KAN-81, KAN-85).
+ * API-ul identifică utilizatorul din tokenul JWT și persistă valorile în PostgreSQL.
+ * @param {!Object} settings Preferințele modificate (preferredLanguage, preferredCurrency, darkMode, reminderMinutesBefore).
+ * @param {string} authToken Tokenul JWT al utilizatorului autentificat.
+ * @return {!Promise<{ok: boolean, status: number, data: Object}>} Rezultatul cererii API.
+ */
 export const updateUserSettings = async (settings, authToken) => {
   if (!authToken) return { ok: false, status: 401, data: {} };
   try {
