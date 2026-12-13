@@ -248,3 +248,29 @@ export const validateQr = async (token, authToken) => {
     return { ok: false, data: {}, status: 0 };
   }
 };
+
+/**
+ * Salveaza preferintele de limba, moneda si tema pentru utilizatorul autentificat.
+ * API-ul identifica utilizatorul din tokenul JWT si persista valorile in PostgreSQL.
+ * @param {!Object} settings Preferintele modificate (preferredLanguage, preferredCurrency, darkMode).
+ * @param {string} authToken Tokenul JWT al utilizatorului autentificat.
+ * @return {!Promise<{ok: boolean, status: number, data: Object}>} Rezultatul cererii API.
+ */
+export const updateUserSettings = async (settings, authToken) => {
+  if (!authToken) return { ok: false, status: 401, data: {} };
+
+  try {
+    const res = await fetch('/api/v1/users/me/settings', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`
+      },
+      body: JSON.stringify(settings)
+    });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, data };
+  } catch {
+    return { ok: false, status: 0, data: {} };
+  }
+};
