@@ -1,4 +1,5 @@
 import React from 'react';
+import { t } from '../constants/translations';
 
 export default function MyBookingsScreen({
   bookingsTab,
@@ -7,6 +8,7 @@ export default function MyBookingsScreen({
   userBookingsLoading,
   userBookingsError,
   currency,
+  lang = 'ro',
   onViewTicket,
   onPayBooking,
   onCancelBooking,
@@ -44,7 +46,7 @@ export default function MyBookingsScreen({
           }}
           onClick={() => setBookingsTab('upcoming')}
         >
-          Viitoare ({upcomingCount})
+          {t(lang, 'bookingsUpcoming')} ({upcomingCount})
         </button>
         <button
           style={{
@@ -60,7 +62,7 @@ export default function MyBookingsScreen({
           }}
           onClick={() => setBookingsTab('history')}
         >
-          Istoric & Anulate ({historyCount})
+          {t(lang, 'bookingsHistory')} ({historyCount})
         </button>
       </div>
 
@@ -93,12 +95,12 @@ export default function MyBookingsScreen({
           border: '1px solid var(--border-light)'
         }}>
           <p style={{ fontSize: '30px', marginBottom: '8px' }}>📅</p>
-          <h4 style={{ fontSize: '15px', fontWeight: 800, marginBottom: '6px' }}>Nu ai nicio rezervare aici</h4>
+          <h4 style={{ fontSize: '15px', fontWeight: 800, marginBottom: '6px' }}>{t(lang, 'bookingsEmptyTitle')}</h4>
           <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '16px' }}>
-            Explorează facilitățile sportive USV și rezervă un teren sau bazinul de înot.
+            {t(lang, 'bookingsEmptyDesc')}
           </p>
           <button type="button" className="btn-figma-green" onClick={onExploreFacilities}>
-            Explorează Facilități
+            {t(lang, 'bookingsExploreBtn')}
           </button>
         </div>
       )}

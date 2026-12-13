@@ -94,11 +94,15 @@ export default function App() {
     }
   }, [currentScreen]);
 
-  // ---------------- 2. Preferințe Globale (KAN-81: persistente în PostgreSQL) ----------------
+  // ---------------- 2. Preferințe Globale (KAN-80, KAN-81, KAN-85: persistente în PostgreSQL) ----------------
   const storedSettings = readStoredAuth().user?.settings || {};
   const [lang, setLangState] = useState(storedSettings.preferredLanguage || 'ro');
   const [currency, setCurrencyState] = useState(storedSettings.preferredCurrency || 'RON');
   const [darkMode, setDarkMode] = useState(Boolean(storedSettings.darkMode));
+  const [reminderMinutes, setReminderMinutes] = useState(
+    storedSettings.reminderMinutesBefore !== undefined ? storedSettings.reminderMinutesBefore : 60
+  );
+  const [settingsSavedMsg, setSettingsSavedMsg] = useState('');
 
   // Aplică tema salvată și la reîncărcarea aplicației.
   useEffect(() => {
@@ -130,6 +134,8 @@ export default function App() {
         : authUser;
       setAuthUser(updatedUser);
       saveStoredAuth({ token: authToken, user: updatedUser });
+      setSettingsSavedMsg('✓');
+      setTimeout(() => setSettingsSavedMsg(''), 2000);
       return true;
     } catch (error) {
       console.error('Eroare la salvarea preferințelor:', error.message);
@@ -138,23 +144,21 @@ export default function App() {
   };
 
   /**
-   * Schimbă limba interfeței numai după confirmarea salvării în PostgreSQL.
+   * Schimbă limba interfeței și salvează preferința în PostgreSQL dacă utilizatorul este autentificat.
    * @param {string} nextLang Limba selectată: ro sau en.
    */
   const setLang = async (nextLang) => {
-    if (await persistUserSetting({ preferredLanguage: nextLang })) {
-      setLangState(nextLang);
-    }
+    setLangState(nextLang);
+    await persistUserSetting({ preferredLanguage: nextLang });
   };
 
   /**
-   * Schimbă moneda afișată după ce noua preferință a fost salvată.
+   * Schimbă moneda afișată și salvează preferința în PostgreSQL dacă utilizatorul este autentificat.
    * @param {string} nextCurrency Moneda selectată: RON sau EUR.
    */
   const setCurrency = async (nextCurrency) => {
-    if (await persistUserSetting({ preferredCurrency: nextCurrency })) {
-      setCurrencyState(nextCurrency);
-    }
+    setCurrencyState(nextCurrency);
+    await persistUserSetting({ preferredCurrency: nextCurrency });
   };
 
   /**
@@ -162,9 +166,18 @@ export default function App() {
    */
   const toggleDarkMode = async () => {
     const nextDarkMode = !darkMode;
-    if (await persistUserSetting({ darkMode: nextDarkMode })) {
-      setDarkMode(nextDarkMode);
-    }
+    setDarkMode(nextDarkMode);
+    document.body.classList.toggle('dark', nextDarkMode);
+    await persistUserSetting({ darkMode: nextDarkMode });
+  };
+
+  /**
+   * Actualizează intervalul de reminder (Oprit / 60m / 120m) și îl persistă în PostgreSQL (KAN-85).
+   * @param {number|null} mins Numărul de minute înainte de rezervare sau null pentru dezactivare.
+   */
+  const handleChangeReminder = async (mins) => {
+    setReminderMinutes(mins);
+    await persistUserSetting({ reminderMinutesBefore: mins });
   };
 
   // ---------------- 3. Catalog Facilități ----------------
@@ -306,6 +319,9 @@ export default function App() {
       setLangState(user.settings.preferredLanguage || 'ro');
       setCurrencyState(user.settings.preferredCurrency || 'RON');
       setDarkMode(Boolean(user.settings.darkMode));
+      if (user.settings.reminderMinutesBefore !== undefined) {
+        setReminderMinutes(user.settings.reminderMinutesBefore);
+      }
     }
     setLoginForm({ email: '', password: '' });
     setRegisterForm(emptyRegisterForm);
@@ -796,6 +812,7 @@ export default function App() {
             userBookingsLoading={userBookingsLoading}
             userBookingsError={userBookingsError}
             currency={currency}
+            lang={lang}
             onViewTicket={(b) => {
               setBooking(b);
               setCurrentScreen('confirmed_ticket');
@@ -820,6 +837,8 @@ export default function App() {
             setSelectedPinId={setSelectedPinId}
             mapFilter={mapFilter}
             setMapFilter={setMapFilter}
+            currency={currency}
+            lang={lang}
             onOpenFacilityDetails={openFacilityDetails}
           />
         )}
@@ -834,6 +853,9 @@ export default function App() {
             setCurrency={setCurrency}
             lang={lang}
             setLang={setLang}
+            reminderMinutes={reminderMinutes}
+            onChangeReminder={handleChangeReminder}
+            settingsSavedMsg={settingsSavedMsg}
             canUseReception={canUseReception}
             canUseAdmin={canUseAdmin}
             onNavigateReception={() => setCurrentScreen('reception')}
@@ -959,6 +981,7 @@ export default function App() {
         <BottomNav
           currentScreen={currentScreen}
           setCurrentScreen={setCurrentScreen}
+          lang={lang}
           onOpenAccount={() => setCurrentScreen('account')}
         />
       )}
