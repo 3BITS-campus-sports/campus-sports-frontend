@@ -1,6 +1,51 @@
 import React from 'react';
 import { t } from '../constants/translations';
 
+const CARD_LABELS = {
+  ro: {
+    loading: 'Se încarcă rezervările din sistem...',
+    defaultFacility: 'Facilitate Sportivă USV',
+    defaultLocation: 'Complex Sportiv USV (Corp E)',
+    statusConfirmed: 'Confirmată',
+    statusPending: 'În așteptare plată',
+    statusCheckedIn: 'Prezent la sală',
+    statusCancelled: 'Anulată',
+    selectedDate: 'Data selectată',
+    timeRange: 'Interval orar',
+    viewQr: '🎟️ Vezi Bilet QR',
+    cancel: 'Anulează',
+    payNow: '💳 Plătește acum',
+    discard: 'Renunță',
+    cancelledFooter: '⛔ Rezervare anulată · Interval eliberat',
+    checkedInFooter: '✅ Check-in efectuat cu succes'
+  },
+  en: {
+    loading: 'Loading bookings from the system...',
+    defaultFacility: 'USV Sports Facility',
+    defaultLocation: 'USV Sports Complex (Building E)',
+    statusConfirmed: 'Confirmed',
+    statusPending: 'Pending payment',
+    statusCheckedIn: 'Checked in',
+    statusCancelled: 'Cancelled',
+    selectedDate: 'Selected date',
+    timeRange: 'Time slot',
+    viewQr: '🎟️ View QR Ticket',
+    cancel: 'Cancel',
+    payNow: '💳 Pay now',
+    discard: 'Discard',
+    cancelledFooter: '⛔ Booking cancelled · Slot released',
+    checkedInFooter: '✅ Check-in completed successfully'
+  }
+};
+
+function formatBookingPrice(primary, fallback) {
+  const raw = primary !== undefined && primary !== null && primary !== ''
+    ? primary
+    : (fallback !== undefined && fallback !== null && fallback !== '' ? fallback : 0);
+  const numeric = Number(raw);
+  return Number.isFinite(numeric) ? numeric.toFixed(2) : String(raw);
+}
+
 export default function MyBookingsScreen({
   bookingsTab,
   setBookingsTab,
@@ -14,6 +59,9 @@ export default function MyBookingsScreen({
   onCancelBooking,
   onExploreFacilities
 }) {
+  const labels = CARD_LABELS[lang] || CARD_LABELS.ro;
+  const dateLocale = lang === 'en' ? 'en-GB' : 'ro-RO';
+
   const upcomingCount = userBookings.filter(
     (b) => b.is_upcoming !== false && b.status !== 'CANCELLED'
   ).length;
@@ -68,7 +116,7 @@ export default function MyBookingsScreen({
 
       {userBookingsLoading && (
         <div style={{ textAlign: 'center', padding: '24px', color: 'var(--text-secondary)', fontSize: '13px' }}>
-          Se încarcă rezervările din sistem...
+          {labels.loading}
         </div>
       )}
 
@@ -107,16 +155,26 @@ export default function MyBookingsScreen({
 
       {!userBookingsLoading && userBookings.map((b) => {
         const bCode = b.booking_code || b.id || `SC-2026-${b.booking_id}`;
-        const bFacility = b.facility || b.facilityName || 'Facilitate Sportivă USV';
-        const bLoc = b.building_name || 'Complex Sportiv USV (Corp E)';
+        const bFacility = b.facility || b.facilityName || labels.defaultFacility;
+        const bLoc = b.building_name || labels.defaultLocation;
         const isCancelled = b.status === 'CANCELLED';
         const isConfirmed = b.status === 'CONFIRMED';
         const isPending = b.status === 'PENDING_PAYMENT' || b.status === 'INITIATED';
         const isCheckedIn = b.status === 'CHECKED_IN';
 
         const priceText = currency === 'EUR'
-          ? `${b.total_amount_eur || b.totalPaidEur || '4.50'} EUR`
-          : `${b.total_amount || b.totalPaidRon || '22.50'} RON`;
+          ? `${formatBookingPrice(b.total_amount_eur, b.totalPaidEur)} EUR`
+          : `${formatBookingPrice(b.total_amount, b.totalPaidRon)} RON`;
+
+        const statusLabel = isConfirmed
+          ? labels.statusConfirmed
+          : isPending
+            ? labels.statusPending
+            : isCheckedIn
+              ? labels.statusCheckedIn
+              : isCancelled
+                ? labels.statusCancelled
+                : b.status;
 
         return (
           <div
@@ -124,9 +182,9 @@ export default function MyBookingsScreen({
             className="info-section-box"
             style={{
               marginBottom: '14px',
-              border: isCancelled ? '1px dashed #CBD5E1' : '1px solid var(--border-light)',
-              opacity: isCancelled ? 0.75 : 1,
-              background: isCancelled ? 'rgba(241, 245, 249, 0.5)' : 'var(--card-bg)'
+              border: isCancelled ? '1px dashed var(--border-light)' : '1px solid var(--border-light)',
+              opacity: isCancelled ? 0.78 : 1,
+              background: isCancelled ? 'var(--bg-page)' : 'var(--card-bg)'
             }}
           >
             {/* Header Card: Status badge + Cod */}
@@ -139,7 +197,7 @@ export default function MyBookingsScreen({
                 background: isConfirmed ? '#DCFCE7' : isPending ? '#FEF3C7' : isCheckedIn ? '#DBEAFE' : '#F1F5F9',
                 color: isConfirmed ? '#15803D' : isPending ? '#B45309' : isCheckedIn ? '#1D4ED8' : '#64748B'
               }}>
-                ● {isConfirmed ? 'Confirmată' : isPending ? 'În așteptare plată' : isCheckedIn ? 'Prezent la sală' : isCancelled ? 'Anulată' : b.status}
+                ● {statusLabel}
               </span>
               <span style={{ fontSize: '11px', color: 'var(--text-secondary)', fontFamily: 'monospace', fontWeight: 600 }}>
                 {bCode}
@@ -151,9 +209,12 @@ export default function MyBookingsScreen({
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '8px 0', fontSize: '12px' }}>
               <span style={{ color: 'var(--text-main)', fontWeight: 600 }}>
-                🕒 {b.dateText || (b.start_time ? new Date(b.start_time).toLocaleDateString('ro-RO', { weekday: 'short', day: 'numeric', month: 'short' }) : 'Data selectată')} · {b.timeText || (b.start_time ? `${new Date(b.start_time).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })} - ${new Date(b.end_time).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })}` : 'Interval orar')}
+                🕒 {b.dateText || (b.start_time ? new Date(b.start_time).toLocaleDateString(dateLocale, { weekday: 'short', day: 'numeric', month: 'short' }) : labels.selectedDate)} · {b.timeText || (b.start_time ? `${new Date(b.start_time).toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' })} - ${new Date(b.end_time).toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' })}` : labels.timeRange)}
               </span>
-              <span style={{ fontWeight: 800, color: isCancelled ? '#94A3B8' : '#0B1F3A', fontSize: '13px' }}>
+              <span
+                className="booking-price-text"
+                style={{ fontWeight: 800, color: isCancelled ? 'var(--text-secondary)' : 'var(--text-main)', fontSize: '13px' }}
+              >
                 {priceText}
               </span>
             </div>
@@ -166,14 +227,14 @@ export default function MyBookingsScreen({
                     style={{ flex: 1, padding: '8px', fontSize: '12px' }}
                     onClick={() => onViewTicket(b)}
                   >
-                    🎟️ Vezi Bilet QR
+                    {labels.viewQr}
                   </button>
                   <button
                     className="btn-figma-danger"
                     style={{ padding: '8px 12px', fontSize: '12px', background: '#FEE2E2', border: '1px solid #FCA5A5', color: '#991B1B', borderRadius: '10px', fontWeight: 700, cursor: 'pointer' }}
                     onClick={() => onCancelBooking(b)}
                   >
-                    Anulează
+                    {labels.cancel}
                   </button>
                 </>
               )}
@@ -185,26 +246,26 @@ export default function MyBookingsScreen({
                     style={{ flex: 1, padding: '8px', fontSize: '12px' }}
                     onClick={() => onPayBooking(b)}
                   >
-                    💳 Plătește acum
+                    {labels.payNow}
                   </button>
                   <button
                     style={{ padding: '8px 12px', fontSize: '12px', background: '#FEE2E2', border: '1px solid #FCA5A5', color: '#991B1B', borderRadius: '10px', fontWeight: 700, cursor: 'pointer' }}
                     onClick={() => onCancelBooking(b)}
                   >
-                    Renunță
+                    {labels.discard}
                   </button>
                 </>
               )}
 
               {isCancelled && (
-                <div style={{ flex: 1, textAlign: 'center', fontSize: '11px', fontWeight: 700, color: '#94A3B8', padding: '6px' }}>
-                  ⛔ Rezervare anulată · Interval eliberat
+                <div style={{ flex: 1, textAlign: 'center', fontSize: '11px', fontWeight: 700, color: 'var(--text-secondary)', padding: '6px' }}>
+                  {labels.cancelledFooter}
                 </div>
               )}
 
               {isCheckedIn && (
                 <div style={{ flex: 1, textAlign: 'center', fontSize: '11px', fontWeight: 700, color: '#16A34A', padding: '6px' }}>
-                  ✅ Check-in efectuat cu succes
+                  {labels.checkedInFooter}
                 </div>
               )}
             </div>
