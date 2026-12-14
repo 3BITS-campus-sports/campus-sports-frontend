@@ -725,6 +725,7 @@ export default function App() {
             onOpenDetails={openFacilityDetails}
             onOpenMap={() => setCurrentScreen('map')}
             currency={currency}
+            lang={lang}
           />
         )}
 
