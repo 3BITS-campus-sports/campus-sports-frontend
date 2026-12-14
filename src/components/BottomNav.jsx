@@ -1,28 +1,33 @@
 import React from 'react';
 import { navGrid, navMap, navCalendar, navUser } from '../constants/figmaAssets';
+import { t } from '../constants/translations';
 
-export default function BottomNav({ currentScreen, setCurrentScreen, onOpenAccount }) {
+export default function BottomNav({ currentScreen, setCurrentScreen, lang = 'ro', onOpenAccount }) {
   const tabs = [
     {
-      label: 'Facilități',
+      key: 'facilities',
+      label: t(lang, 'navFacilities'),
       icon: navGrid,
       screens: ['facilities', 'facility_detail', 'choose_datetime', 'summary_payment', 'payment_failed'],
       onClick: () => setCurrentScreen('facilities')
     },
     {
-      label: 'Hartă',
+      key: 'map',
+      label: t(lang, 'navMap'),
       icon: navMap,
       screens: ['map'],
       onClick: () => setCurrentScreen('map')
     },
     {
-      label: 'Rezervările mele',
+      key: 'my_bookings',
+      label: t(lang, 'navBookings'),
       icon: navCalendar,
       screens: ['my_bookings', 'confirmed_ticket'],
       onClick: () => setCurrentScreen('my_bookings')
     },
     {
-      label: 'Cont',
+      key: 'account',
+      label: t(lang, 'navAccount'),
       icon: navUser,
       screens: ['account', 'admin', 'reception'],
       onClick: onOpenAccount
@@ -33,7 +38,7 @@ export default function BottomNav({ currentScreen, setCurrentScreen, onOpenAccou
     <nav className="figma-bottom-nav sc-nav">
       {tabs.map((tab) => (
         <button
-          key={tab.label}
+          key={tab.key}
           className={`sc-nav-tab ${tab.screens.includes(currentScreen) ? 'active' : ''}`}
           onClick={tab.onClick}
         >

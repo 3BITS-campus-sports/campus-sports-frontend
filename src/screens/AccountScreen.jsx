@@ -1,5 +1,6 @@
 import React from 'react';
 import { roleMetaMap } from '../constants/mockData';
+import { t } from '../constants/translations';
 
 export default function AccountScreen({
   authUser,
@@ -9,6 +10,11 @@ export default function AccountScreen({
   setCurrency,
   lang,
   setLang,
+  reminderMinutes = 60,
+  onChangeReminder,
+  settingsSavedMsg,
+  canUseReception,
+  canUseAdmin,
   onNavigateReception,
   onNavigateAdmin,
   onNavigateMyBookings,
@@ -94,15 +100,22 @@ export default function AccountScreen({
 
       {/* Setări & Preferințe */}
       <div className="info-section-box">
-        <h4 style={{ fontSize: '13px', fontWeight: 800, color: 'var(--text-main)', margin: '0 0 12px' }}>
-          Preferințe aplicație
-        </h4>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+          <h4 style={{ fontSize: '13px', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>
+            {t(lang, 'prefsTitle')}
+          </h4>
+          {settingsSavedMsg && (
+            <span style={{ fontSize: '11px', fontWeight: 700, color: '#16A34A' }}>
+              ✓ {t(lang, 'prefsSaved')}
+            </span>
+          )}
+        </div>
 
         {/* Comutator Dark Mode */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid var(--border-light)' }}>
           <div>
-            <strong style={{ fontSize: '13px', display: 'block', color: 'var(--text-main)' }}>Mod întunecat (Dark Mode)</strong>
-            <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Comută tema de culori a interfeței</span>
+            <strong style={{ fontSize: '13px', display: 'block', color: 'var(--text-main)' }}>{t(lang, 'darkModeTitle')}</strong>
+            <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>{t(lang, 'darkModeDesc')}</span>
           </div>
           <button
             type="button"
@@ -139,8 +152,8 @@ export default function AccountScreen({
         {/* Monedă & Limbă */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid var(--border-light)' }}>
           <div>
-            <strong style={{ fontSize: '13px', display: 'block', color: 'var(--text-main)' }}>Monedă afișată</strong>
-            <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Prețurile din catalog</span>
+            <strong style={{ fontSize: '13px', display: 'block', color: 'var(--text-main)' }}>{t(lang, 'currencyTitle')}</strong>
+            <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>{t(lang, 'currencyDesc')}</span>
           </div>
           <div style={{ display: 'flex', gap: '4px' }}>
             <button
@@ -170,10 +183,10 @@ export default function AccountScreen({
           </div>
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid var(--border-light)' }}>
           <div>
-            <strong style={{ fontSize: '13px', display: 'block', color: 'var(--text-main)' }}>Limbă</strong>
-            <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Română / Engleză</span>
+            <strong style={{ fontSize: '13px', display: 'block', color: 'var(--text-main)' }}>{t(lang, 'langTitle')}</strong>
+            <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>{t(lang, 'langDesc')}</span>
           </div>
           <div style={{ display: 'flex', gap: '4px' }}>
             <button
@@ -202,52 +215,91 @@ export default function AccountScreen({
             </button>
           </div>
         </div>
+
+        {/* Reminder rezervare (v1.0 – KAN-85) */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0' }}>
+          <div>
+            <strong style={{ fontSize: '13px', display: 'block', color: 'var(--text-main)' }}>{t(lang, 'reminderTitle')}</strong>
+            <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>{t(lang, 'reminderDesc')}</span>
+          </div>
+          <div style={{ display: 'flex', gap: '4px' }}>
+            {[
+              { value: null, label: t(lang, 'reminderOff') },
+              { value: 60, label: '60m' },
+              { value: 120, label: '120m' }
+            ].map((opt) => {
+              const active = reminderMinutes === opt.value;
+              return (
+                <button
+                  key={String(opt.value)}
+                  type="button"
+                  className={`btn-figma-dark ${active ? 'active' : ''}`}
+                  style={{
+                    padding: '4px 9px',
+                    fontSize: '11px',
+                    background: active ? '#0B1F3A' : 'var(--bg-page)',
+                    color: active ? '#C6F246' : 'var(--text-main)'
+                  }}
+                  onClick={() => onChangeReminder && onChangeReminder(opt.value)}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       {/* Secțiune Acțiuni Rapide */}
       <div className="info-section-box">
         <h4 style={{ fontSize: '13px', fontWeight: 800, color: 'var(--text-main)', margin: '0 0 10px' }}>
-          Servicii & Administrare
+          {t(lang, 'servicesTitle')}
         </h4>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <button
-            className="btn-figma-dark"
-            style={{
-              width: '100%',
-              justifyContent: 'space-between',
-              padding: '10px 14px',
-              background: 'var(--card-bg)',
-              border: '1px solid var(--border-light)',
-              color: 'var(--text-main)'
-            }}
-            onClick={onNavigateReception}
-          >
-            <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '16px' }}>🎟️</span>
-              <span style={{ fontWeight: 700, fontSize: '12px' }}>Recepție (Scanare & Validare QR)</span>
-            </span>
-            <span style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>➔</span>
-          </button>
+          {/* Recepția doar pentru RECEPTIONIST și ADMIN (KAN-68) */}
+          {canUseReception && (
+            <button
+              className="btn-figma-dark"
+              style={{
+                width: '100%',
+                justifyContent: 'space-between',
+                padding: '10px 14px',
+                background: 'var(--card-bg)',
+                border: '1px solid var(--border-light)',
+                color: 'var(--text-main)'
+              }}
+              onClick={onNavigateReception}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '16px' }}>🎟️</span>
+                <span style={{ fontWeight: 700, fontSize: '12px' }}>Recepție (Scanare & Validare QR)</span>
+              </span>
+              <span style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>➔</span>
+            </button>
+          )}
 
-          <button
-            className="btn-figma-dark"
-            style={{
-              width: '100%',
-              justifyContent: 'space-between',
-              padding: '10px 14px',
-              background: 'var(--card-bg)',
-              border: '1px solid var(--border-light)',
-              color: 'var(--text-main)'
-            }}
-            onClick={onNavigateAdmin}
-          >
-            <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '16px' }}>🛠️</span>
-              <span style={{ fontWeight: 700, fontSize: '12px' }}>Panou Administrare Baze de Date</span>
-            </span>
-            <span style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>➔</span>
-          </button>
+          {/* Panoul Admin doar pentru ADMIN (KAN-68) */}
+          {canUseAdmin && (
+            <button
+              className="btn-figma-dark"
+              style={{
+                width: '100%',
+                justifyContent: 'space-between',
+                padding: '10px 14px',
+                background: 'var(--card-bg)',
+                border: '1px solid var(--border-light)',
+                color: 'var(--text-main)'
+              }}
+              onClick={onNavigateAdmin}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '16px' }}>🛠️</span>
+                <span style={{ fontWeight: 700, fontSize: '12px' }}>Panou Administrare Baze de Date</span>
+              </span>
+              <span style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>➔</span>
+            </button>
+          )}
 
           <button
             className="btn-figma-dark"

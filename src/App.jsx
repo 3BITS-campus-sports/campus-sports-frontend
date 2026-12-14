@@ -11,11 +11,14 @@ import {
   fetchFacilities,
   fetchUsers,
   fetchAvailability,
+  fetchFacilityEquipment,
   createBooking,
   payBooking as apiPayBooking,
   fetchMyBookings,
   cancelBooking,
   validateQr,
+  updateUserSettings,
+  authHeaders,
   readApiError,
   apiErrorMessage
 } from './api/client';
@@ -24,9 +27,7 @@ import {
   fallbackFacilities,
   emptyRegisterForm,
   emptyFacilityForm,
-  emptyUserForm,
-  defaultUpcomingBookings,
-  defaultHistoryBookings
+  emptyUserForm
 } from './constants/mockData';
 
 import {
@@ -60,7 +61,15 @@ const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const MIN_PASSWORD_LENGTH = 8;
 const PASSWORD_LETTER = /[A-Za-zĂÂÎȘȚăâîșț]/;
 const PASSWORD_DIGIT = /\d/;
+// Aceleași reguli ca în backend (POST /auth/register, KAN-69)
+const PHONE_CHARS = /^\+?[\d\s().-]+$/;
+const MIN_PHONE_DIGITS = 10;
+const MAX_PHONE_DIGITS = 15;
+const MATRICOL_PATTERN = /^[A-Za-z0-9/.-]{2,40}$/;
 const PENDING_STATUSES = ['INITIATED', 'PENDING_PAYMENT'];
+// Cine vede panoul Admin și ecranul de Recepție (aceleași reguli ca în backend, KAN-68)
+const ADMIN_ROLES = ['ADMIN'];
+const RECEPTION_ROLES = ['RECEPTIONIST', 'ADMIN'];
 
 export default function App() {
   // ---------------- 1. Rutare & Autentificare ----------------
@@ -85,14 +94,90 @@ export default function App() {
     }
   }, [currentScreen]);
 
-  // ---------------- 2. Preferințe Globale ----------------
-  const [lang, setLang] = useState('ro');
-  const [currency, setCurrency] = useState('RON');
-  const [darkMode, setDarkMode] = useState(false);
+  // ---------------- 2. Preferințe Globale (KAN-80, KAN-81, KAN-85: persistente în PostgreSQL) ----------------
+  const storedSettings = readStoredAuth().user?.settings || {};
+  const [lang, setLangState] = useState(storedSettings.preferredLanguage || 'ro');
+  const [currency, setCurrencyState] = useState(storedSettings.preferredCurrency || 'RON');
+  const [darkMode, setDarkMode] = useState(Boolean(storedSettings.darkMode));
+  const [reminderMinutes, setReminderMinutes] = useState(
+    storedSettings.reminderMinutesBefore !== undefined ? storedSettings.reminderMinutesBefore : 60
+  );
+  const [settingsSavedMsg, setSettingsSavedMsg] = useState('');
 
-  const toggleDarkMode = () => {
-    setDarkMode(!darkMode);
-    document.body.classList.toggle('dark', !darkMode);
+  // Aplică tema salvată și la reîncărcarea aplicației.
+  useEffect(() => {
+    document.body.classList.toggle('dark', darkMode);
+  }, [darkMode]);
+
+  /**
+   * Trimite preferința modificată la API și actualizează sesiunea locală
+   * cu valorile confirmate de PostgreSQL.
+   * @param {!Object} patch Preferința sau preferințele modificate.
+   * @return {!Promise<boolean>} true dacă salvarea în baza de date a reușit.
+   */
+  const persistUserSetting = async (patch) => {
+    if (!authToken) return false;
+
+    try {
+      const response = await updateUserSettings(patch, authToken);
+
+      if (!response.ok) {
+        console.error(
+          'Nu s-au putut salva preferințele:',
+          apiErrorMessage(response.status, response.data)
+        );
+        return false;
+      }
+
+      const updatedUser = authUser
+        ? { ...authUser, settings: response.data.settings }
+        : authUser;
+      setAuthUser(updatedUser);
+      saveStoredAuth({ token: authToken, user: updatedUser });
+      setSettingsSavedMsg('✓');
+      setTimeout(() => setSettingsSavedMsg(''), 2000);
+      return true;
+    } catch (error) {
+      console.error('Eroare la salvarea preferințelor:', error.message);
+      return false;
+    }
+  };
+
+  /**
+   * Schimbă limba interfeței și salvează preferința în PostgreSQL dacă utilizatorul este autentificat.
+   * @param {string} nextLang Limba selectată: ro sau en.
+   */
+  const setLang = async (nextLang) => {
+    setLangState(nextLang);
+    await persistUserSetting({ preferredLanguage: nextLang });
+  };
+
+  /**
+   * Schimbă moneda afișată și salvează preferința în PostgreSQL dacă utilizatorul este autentificat.
+   * @param {string} nextCurrency Moneda selectată: RON sau EUR.
+   */
+  const setCurrency = async (nextCurrency) => {
+    setCurrencyState(nextCurrency);
+    await persistUserSetting({ preferredCurrency: nextCurrency });
+  };
+
+  /**
+   * Inversează tema aplicației și persistă alegerea utilizatorului.
+   */
+  const toggleDarkMode = async () => {
+    const nextDarkMode = !darkMode;
+    setDarkMode(nextDarkMode);
+    document.body.classList.toggle('dark', nextDarkMode);
+    await persistUserSetting({ darkMode: nextDarkMode });
+  };
+
+  /**
+   * Actualizează intervalul de reminder (Oprit / 60m / 120m) și îl persistă în PostgreSQL (KAN-85).
+   * @param {number|null} mins Numărul de minute înainte de rezervare sau null pentru dezactivare.
+   */
+  const handleChangeReminder = async (mins) => {
+    setReminderMinutes(mins);
+    await persistUserSetting({ reminderMinutesBefore: mins });
   };
 
   // ---------------- 3. Catalog Facilități ----------------
@@ -109,7 +194,9 @@ export default function App() {
   });
   const [selectedSlot, setSelectedSlot] = useState(null);
   const [availability, setAvailability] = useState({ slots: [], loading: false, error: '' });
-  const [addEquipment, setAddEquipment] = useState(true);
+  // Echipamentul de închiriat al facilității alese (din baza de date) și id-urile bifate (KAN-71)
+  const [facilityEquipment, setFacilityEquipment] = useState([]);
+  const [selectedEquipmentIds, setSelectedEquipmentIds] = useState([]);
   const [booking, setBooking] = useState(null);
   const [bookingRequest, setBookingRequest] = useState({ loading: false, error: '' });
   const [payment, setPayment] = useState({ loading: false, error: '' });
@@ -129,7 +216,7 @@ export default function App() {
   const [mapFilter, setMapFilter] = useState('Toate');
 
   // ---------------- 7. Recepție QR (Cosmin) ----------------
-  const [receptionForm, setReceptionForm] = useState({ token: '', receptionistId: '5' });
+  const [receptionForm, setReceptionForm] = useState({ token: '' });
   const [receptionState, setReceptionState] = useState({ loading: false, result: null, error: '' });
 
   // ---------------- 8. Modale (Ghid, Anulare, Admin) ----------------
@@ -162,7 +249,7 @@ export default function App() {
 
   const loadUsersFromBackend = async () => {
     try {
-      const data = await fetchUsers();
+      const data = await fetchUsers(authToken);
       setDbUsers(data);
       setUsersLoadError('');
     } catch (err) {
@@ -173,8 +260,19 @@ export default function App() {
 
   useEffect(() => {
     loadFacilitiesFromBackend();
-    loadUsersFromBackend();
   }, []);
+
+  // Rolul utilizatorului logat decide ce butoane și ecrane de personal vede
+  const userRole = authUser?.roleType || authUser?.role || null;
+  const canUseAdmin = ADMIN_ROLES.includes(userRole);
+  const canUseReception = RECEPTION_ROLES.includes(userRole);
+
+  // Un utilizator fără rolul potrivit nu rămâne pe ecranul Admin sau Recepție (ex. după ieșirea din cont)
+  useEffect(() => {
+    if ((currentScreen === 'admin' && !canUseAdmin) || (currentScreen === 'reception' && !canUseReception)) {
+      setCurrentScreen(authToken ? 'account' : 'login');
+    }
+  }, [currentScreen, canUseAdmin, canUseReception, authToken]);
 
   // Lista activă de facilități (Postgres dacă e conectat, altfel fallback)
   const activeFacilitiesList = dbFacilities.length > 0 ? dbFacilities.map((f) => ({
@@ -204,18 +302,27 @@ export default function App() {
       beforeVisit: f.category === 'Înot'
         ? ['Adu echipamentul de înot și papucii.', 'Respectă intervalul rezervat și indicațiile personalului.', 'Pregătește codul rezervării pentru acces.']
         : ['Vino cu echipament sportiv adecvat.', 'Respectă intervalul rezervat și indicațiile personalului.', 'Pregătește codul rezervării pentru acces.'],
-      equipmentTitle: f.category === 'Înot' ? 'Echipament de înot' : 'Echipament',
-      equipmentOptions: f.category === 'Înot'
-        ? [{ name: 'Ochelari de înot', price: 4 }, { name: 'Bonetă de înot', price: 3 }, { name: 'Plută de înot', price: 3 }]
-        : [{ name: 'Echipament sportiv complet', price: 10 }]
+      equipmentTitle: f.category === 'Înot' ? 'Echipament de înot' : 'Echipament'
     }
   })) : fallbackFacilities;
 
   // ================= AUTENTIFICARE & SESIUNE =================
+  /**
+   * Inițializează sesiunea și încarcă preferințele returnate de API la autentificare.
+   * @param {!Object} credentials Tokenul JWT și datele utilizatorului autentificat.
+   */
   const completeLogin = ({ token, user }) => {
     saveStoredAuth({ token, user });
     setAuthToken(token);
     setAuthUser(user);
+    if (user?.settings) {
+      setLangState(user.settings.preferredLanguage || 'ro');
+      setCurrencyState(user.settings.preferredCurrency || 'RON');
+      setDarkMode(Boolean(user.settings.darkMode));
+      if (user.settings.reminderMinutesBefore !== undefined) {
+        setReminderMinutes(user.settings.reminderMinutesBefore);
+      }
+    }
     setLoginForm({ email: '', password: '' });
     setRegisterForm(emptyRegisterForm);
     setCurrentScreen('facilities');
@@ -238,6 +345,21 @@ export default function App() {
     const errors = {};
     if (registerForm.fullName.trim() === '') errors.fullName = 'Completează numele și prenumele';
     if (!EMAIL_PATTERN.test(registerForm.email.trim())) errors.email = 'Introdu o adresă de email validă';
+    const phone = registerForm.phone.trim();
+    const phoneDigits = phone.replace(/\D/g, '').length;
+    if (phone === '') {
+      errors.phone = 'Completează numărul de telefon';
+    } else if (!PHONE_CHARS.test(phone) || phoneDigits < MIN_PHONE_DIGITS || phoneDigits > MAX_PHONE_DIGITS) {
+      errors.phone = `Telefonul trebuie să aibă între ${MIN_PHONE_DIGITS} și ${MAX_PHONE_DIGITS} cifre`;
+    }
+    if (registerForm.roleType === 'STUDENT') {
+      if (registerForm.matricolNumber.trim() === '') {
+        errors.matricolNumber = 'Completează numărul matricol';
+      } else if (!MATRICOL_PATTERN.test(registerForm.matricolNumber.trim())) {
+        errors.matricolNumber = 'Folosește doar litere, cifre, „/”, „-” sau „.” (2–40 de caractere)';
+      }
+      if (registerForm.faculty.trim().length < 3) errors.faculty = 'Completează facultatea';
+    }
     if (registerForm.password.length < MIN_PASSWORD_LENGTH) {
       errors.password = `Parola trebuie să aibă minimum ${MIN_PASSWORD_LENGTH} caractere`;
     } else if (!PASSWORD_LETTER.test(registerForm.password) || !PASSWORD_DIGIT.test(registerForm.password)) {
@@ -254,12 +376,7 @@ export default function App() {
     if (Object.keys(errors).length > 0) return;
 
     setAuthSubmitting(true);
-    const res = await requestRegister({
-      fullName: registerForm.fullName,
-      email: registerForm.email,
-      password: registerForm.password,
-      roleType: 'STUDENT'
-    });
+    const res = await requestRegister(registerForm);
 
     if (!res.ok) {
       setRegisterErrors({ general: res.message });
@@ -285,9 +402,19 @@ export default function App() {
   };
 
   // ================= REZERVARE & DISPONIBILITATE =================
-  const openFacilityDetails = (facility) => {
+  const openFacilityDetails = async (facility) => {
     setSelectedFacility(facility);
+    setFacilityEquipment([]);
+    setSelectedEquipmentIds([]);
     setCurrentScreen('facility_detail');
+    setFacilityEquipment(await fetchFacilityEquipment(facility.id));
+  };
+
+  const toggleEquipment = (equipmentId) => {
+    setBookingRequest({ loading: false, error: '' });
+    setSelectedEquipmentIds((ids) => (ids.includes(equipmentId)
+      ? ids.filter((id) => id !== equipmentId)
+      : [...ids, equipmentId]));
   };
 
   const loadSlotAvailability = async (facility, isoDate) => {
@@ -327,7 +454,10 @@ export default function App() {
 
   const openSummary = async () => {
     if (!selectedSlot || bookingRequest.loading) return;
+    // Aceeași rezervare se refolosește doar dacă nici echipamentul ales nu s-a schimbat
+    const equipmentKey = [...selectedEquipmentIds].sort((a, b) => a - b).join(',');
     const sameBooking = booking &&
+      booking.equipmentKey === equipmentKey &&
       booking.facility_id === selectedFacility.id &&
       new Date(booking.start_time).getTime() === new Date(selectedSlot.startTime).getTime() &&
       PENDING_STATUSES.includes(booking.status) &&
@@ -345,11 +475,12 @@ export default function App() {
       bookingDate: selectedDate,
       startTime: `${selectedSlot.startLabel}:00`,
       endTime: `${selectedSlot.endLabel}:00`,
-      reminderEnabled
+      reminderEnabled,
+      equipment: selectedEquipmentIds.map((equipmentId) => ({ equipmentId, quantity: 1 }))
     }, authToken);
 
     if (status === 201) {
-      setBooking(body);
+      setBooking({ ...body, equipmentKey });
       setBookingRequest({ loading: false, error: '' });
       setPayment({ loading: false, error: '' });
       setSimulateFailure(false);
@@ -415,22 +546,18 @@ export default function App() {
   }, [booking?.qr_payload]);
 
   // ================= REZERVĂRILE MELE =================
+  // Doar rezervările reale ale utilizatorului: listă goală -> mesajul „Nu ai nicio rezervare”, eroare -> mesaj (KAN-70)
   const loadUserBookings = async (scope = bookingsTab) => {
+    setUserBookings([]);
+    setUserBookingsError('');
     if (!authToken) {
-      setUserBookings(scope === 'upcoming' ? defaultUpcomingBookings : defaultHistoryBookings);
       return;
     }
     setUserBookingsLoading(true);
-    setUserBookingsError('');
     try {
-      const data = await fetchMyBookings(scope, authToken);
-      if (Array.isArray(data) && data.length > 0) {
-        setUserBookings(data);
-      } else {
-        setUserBookings(scope === 'upcoming' ? defaultUpcomingBookings : defaultHistoryBookings);
-      }
-    } catch {
-      setUserBookings(scope === 'upcoming' ? defaultUpcomingBookings : defaultHistoryBookings);
+      setUserBookings(await fetchMyBookings(scope, authToken));
+    } catch (err) {
+      setUserBookingsError(`Nu am putut încărca rezervările: ${err.message}`);
     } finally {
       setUserBookingsLoading(false);
     }
@@ -471,11 +598,7 @@ export default function App() {
       return;
     }
     setReceptionState({ loading: true, result: null, error: '' });
-    const { ok, data, status } = await validateQr(
-      receptionForm.token.trim(),
-      Number(receptionForm.receptionistId) || authUser?.id || 5,
-      authToken
-    );
+    const { ok, data, status } = await validateQr(receptionForm.token.trim(), authToken);
 
     if (ok && data.valid) {
       setReceptionState({ loading: false, result: data, error: '' });
@@ -493,7 +616,7 @@ export default function App() {
       const method = editingFacility ? 'PUT' : 'POST';
       const res = await fetch(url, {
         method,
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders(authToken) },
         body: JSON.stringify(facilityForm)
       });
       if (res.ok) {
@@ -501,6 +624,8 @@ export default function App() {
         loadFacilitiesFromBackend();
         setShowAddFacilityModal(false);
         setEditingFacility(null);
+      } else {
+        alert(`Facilitatea nu a fost salvată: ${await readApiError(res)}`);
       }
     } catch (err) {
       alert(`Eroare conectare API: ${err.message}`);
@@ -519,7 +644,7 @@ export default function App() {
 
       const res = await fetch(url, {
         method,
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders(authToken) },
         body: JSON.stringify(body)
       });
 
@@ -555,7 +680,11 @@ export default function App() {
       />
 
       {/* 2. Conținut Ecran Activ */}
-      <main className="figma-content" ref={screenContentRef}>
+      {/* figma-screen-content (index.css) face zona ecranului derulabilă; fără bara de jos pe Autentificare / Creare cont */}
+      <main
+        className={`figma-screen-content ${AUTH_SCREENS.includes(currentScreen) ? 'sc-no-nav' : ''}`}
+        ref={screenContentRef}
+      >
         {/* Autentificare & Creare Cont */}
         {currentScreen === 'login' && (
           <AuthScreen
@@ -603,6 +732,7 @@ export default function App() {
         {currentScreen === 'facility_detail' && selectedFacility && (
           <FacilityDetailScreen
             selectedFacility={selectedFacility}
+            facilityEquipment={facilityEquipment}
             onBack={() => setCurrentScreen('facilities')}
             onChooseDateTime={openChooseDateTime}
             onOpenHelp={() => setShowHelpModal(true)}
@@ -618,8 +748,9 @@ export default function App() {
             selectedDate={selectedDate}
             selectedSlot={selectedSlot}
             availability={availability}
-            addEquipment={addEquipment}
-            setAddEquipment={setAddEquipment}
+            facilityEquipment={facilityEquipment}
+            selectedEquipmentIds={selectedEquipmentIds}
+            onToggleEquipment={toggleEquipment}
             bookingRequest={bookingRequest}
             onBack={() => setCurrentScreen('facility_detail')}
             onChangeCalendarMonth={changeCalendarMonth}
@@ -681,6 +812,7 @@ export default function App() {
             userBookingsLoading={userBookingsLoading}
             userBookingsError={userBookingsError}
             currency={currency}
+            lang={lang}
             onViewTicket={(b) => {
               setBooking(b);
               setCurrentScreen('confirmed_ticket');
@@ -705,6 +837,8 @@ export default function App() {
             setSelectedPinId={setSelectedPinId}
             mapFilter={mapFilter}
             setMapFilter={setMapFilter}
+            currency={currency}
+            lang={lang}
             onOpenFacilityDetails={openFacilityDetails}
           />
         )}
@@ -719,6 +853,11 @@ export default function App() {
             setCurrency={setCurrency}
             lang={lang}
             setLang={setLang}
+            reminderMinutes={reminderMinutes}
+            onChangeReminder={handleChangeReminder}
+            settingsSavedMsg={settingsSavedMsg}
+            canUseReception={canUseReception}
+            canUseAdmin={canUseAdmin}
             onNavigateReception={() => setCurrentScreen('reception')}
             onNavigateAdmin={() => {
               setCurrentScreen('admin');
@@ -731,7 +870,7 @@ export default function App() {
         )}
 
         {/* Recepție Scanner QR */}
-        {currentScreen === 'reception' && (
+        {currentScreen === 'reception' && canUseReception && (
           <ReceptionScreen
             receptionForm={receptionForm}
             setReceptionForm={setReceptionForm}
@@ -744,7 +883,7 @@ export default function App() {
         )}
 
         {/* Panou Admin */}
-        {currentScreen === 'admin' && (
+        {currentScreen === 'admin' && canUseAdmin && (
           <AdminScreen
             adminTab={adminTab}
             setAdminTab={setAdminTab}
@@ -842,6 +981,7 @@ export default function App() {
         <BottomNav
           currentScreen={currentScreen}
           setCurrentScreen={setCurrentScreen}
+          lang={lang}
           onOpenAccount={() => setCurrentScreen('account')}
         />
       )}
